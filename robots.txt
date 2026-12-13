@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://internationaleverhuis.be/sitemap.xml
