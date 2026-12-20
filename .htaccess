@@ -1,3 +1,8 @@
 Options -Indexes
 RewriteEngine On
 RewriteRule ^\.git - [F,L]
+# Preserve certificate challenges; use the canonical HTTPS origin for all content.
+RewriteRule ^\.well-known/acme-challenge/ - [L]
+RewriteCond %{HTTPS} !=on [OR]
+RewriteCond %{HTTP_HOST} !^internationaleverhuis\.be$ [NC]
+RewriteRule ^ https://internationaleverhuis.be%{REQUEST_URI} [R=301,L,NE]
