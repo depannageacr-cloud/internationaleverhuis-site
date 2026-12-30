@@ -1,0 +1,78 @@
+name: Notify IndexNow
+on:
+  push:
+    branches: [main]
+    paths: ['**.html', '**.php', 'sitemap.xml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Notify only published sitemap pages
+        run: |
+          python3 - <<'PY'
+          import json,os,subprocess,time,xml.etree.ElementTree as ET
+          from pathlib import Path
+          from urllib.request import urlopen,Request
+          from urllib.parse import urlsplit
+          host='internationaleverhuis.be'
+          key='c13425342e7f6260561dc23eb9423e83'
+          base='https://'+host+'/'
+          keyurl=base+key+'.txt'
+          def sitemap(xml):
+              return {loc.text for loc in ET.fromstring(xml).iterfind('.//{*}loc') if loc.text and loc.text.startswith(base)}
+          current=sitemap(Path('sitemap.xml').read_bytes())
+          def paths(url):
+              name=urlsplit(url).path.strip('/')
+              folder=name+'/' if name else ''
+              return [folder+'index.html',folder+'index.php',name+'.html',name+'.php',name]
+          def git(*args):
+              return subprocess.check_output(['git',*args],stderr=subprocess.DEVNULL)
+          urls=current
+          before=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text()).get('before')
+          if before:
+              try:
+                  old=sitemap(git('show',before+':sitemap.xml'))
+                  files=set(git('diff','--name-only','-z',before,'HEAD').decode().split('\0'))
+                  urls=(current^old)|{u for u in current if files.intersection(paths(u))}
+              except subprocess.CalledProcessError:
+                  print('NOTE Multi-commit push, refreshing canonical sitemap')
+          if not urls:
+              print('NOTE No changed public pages')
+              exit()
+          sample=next(iter(current&urls),base)
+          for delay in (5,10,20,30,45,60,90):
+              time.sleep(delay)
+              try:
+                  with urlopen(keyurl,timeout=12) as res:
+                      assert res.geturl()==keyurl and res.read(128).decode().strip()==key
+                  with urlopen(sample,timeout=15) as page:
+                      assert b'/acr-source.js' in page.read()
+                  break
+              except Exception as e:
+                  print('NOTE Deployment pending',type(e).__name__,str(e)[:90],flush=True)
+          else: raise SystemExit('ERROR Live key or deployment not confirmed')
+          print('CHECK IndexNow key and live page verified',host,flush=True)
+          items=sorted(urls)
+          for start in range(0,len(items),100):
+              part=items[start:start+100]
+              payload=json.dumps(dict(host=host,key=key,keyLocation=keyurl,urlList=part)).encode()
+              req=Request('https://api.indexnow.org/indexnow',payload,{'Content-Type':'application/json; charset=utf-8'})
+              for delay in (0,15,45):
+                  time.sleep(delay)
+                  try:
+                      with urlopen(req,timeout=22) as r:
+                          assert r.status in (200,202)
+                          print('INDEX',host,len(part),'HTTP',r.status,flush=True)
+                          break
+                  except Exception as exc:
+                      print('NOTE',str(exc)[:100],flush=True)
+                      if delay==45 or getattr(exc,'code',0) in (400,403,422,429): raise
+          PY

@@ -17,6 +17,15 @@ foreach(['naam','email','telefoon','van','naar','periode','service','extra'] as 
 if(strlen(field($k))>5000)done(400,'Kort je bericht in of mail ons rechtstreeks.');
 $body.=ucfirst($k).': '.field($k)."\n";
 }
-if(!function_exists('mail')||!@mail('depannageacr@hotmail.com','Offerte internationale verhuis en transport',$body,"From: ACR <offerte@internationaleverhuis.be>\r\nReply-To: ".$email."\r\nContent-Type: text/plain; charset=UTF-8"))done(503,'Verzenden lukt momenteel niet. Bel ons of mail je aanvraag rechtstreeks.');
-$_SESSION['sent']=time();
+$acrSrc='';
+            try {
+                define('ACR_MAIL_CONTEXT',true);
+                if (@include_once(__DIR__.'/acr-count.php')) {
+                    $acrSrc=acr_channel($_POST['acr_via']??'');
+                    if ($acrSrc!=='') $body.="\nHerkomst (indicatief): ".$acrSrc."\n";
+                }
+            } catch (Throwable $e) { $acrSrc=''; }
+            if(!function_exists('mail')||!@mail('depannageacr@hotmail.com','Offerte internationale verhuis en transport',$body,"From: ACR <offerte@internationaleverhuis.be>\r\nReply-To: ".$email."\r\nContent-Type: text/plain; charset=UTF-8"))done(503,'Verzenden lukt momenteel niet. Bel ons of mail je aanvraag rechtstreeks.');
+if ($acrSrc!=='') acr_accepted($acrSrc);
+                $_SESSION['sent']=time();
 done(200,'Bedankt. Je aanvraag is doorgestuurd naar de mailserver. Heb je nog foto’s? Stuur ze via WhatsApp met je naam erbij.');
